@@ -251,6 +251,74 @@ do
     group = vim.api.nvim_create_augroup('kickstart-highlight-yank', { clear = true }),
     callback = function() vim.hl.on_yank() end,
   })
+
+  -- [[ Basic User Commands ]]
+  -- https://github.com/mason-org/mason.nvim/discussions/1241
+  vim.api.nvim_create_user_command("MasonUpgrade", function()
+    local headless = false
+    if #vim.api.nvim_list_uis() == 0 then
+      headless = true
+    end
+    local registry = require("mason-registry")
+
+    vim.notify("Updating Mason registry...\n")
+
+    registry.refresh(function()
+      local packages = registry.get_installed_packages()
+      local remaining = #packages
+
+      if remaining == 0 then
+        vim.schedule(function()
+          vim.notify("No Mason packages installed")
+        end)
+        return
+      end
+
+      local updated = 0
+
+      local function done()
+        remaining = remaining - 1
+        updated = updated + 1
+
+        if remaining == 0 then
+          vim.schedule(function()
+            vim.notify("Mason update complete (" .. updated .. " packages checked)")
+          end)
+          -- if headless, own the lifecycle and quit
+          if headless then
+            vim.schedule(function()
+              vim.cmd("qa")
+            end)
+          end
+        end
+      end
+
+      for _, pkg in ipairs(packages) do
+        if not pkg:get_latest_version() == pkg:get_installed_version() then
+          vim.schedule(function()
+            vim.notify("Updating " .. pkg.name .. "\n")
+          end)
+
+          pkg:install({}, function(success, err)
+            if not success then
+              vim.schedule(function()
+                vim.notify(
+                  "Failed to update " .. pkg.name .. ": " .. tostring(err),
+                  vim.log.levels.ERROR
+                )
+              end)
+            end
+          end)
+        else
+          vim.schedule(function()
+            vim.notify("Package " .. pkg.name .. " at latest version\n")
+          end)
+        end
+        done()
+      end
+    end)
+  end, {})
+
 end
 
 -- ============================================================
@@ -416,6 +484,11 @@ do
       { 'gr', group = 'LSP Actions', mode = { 'n' } },
     },
   }
+
+  -- Rendering MD in editor
+  vim.pack.add({
+    'https://github.com/MeanderingProgrammer/render-markdown.nvim',
+  })
 
   -- [[ Colorscheme ]]
   -- You can easily change to a different colorscheme.
@@ -832,6 +905,7 @@ do
       local enabled_filetypes = {
         -- lua = true,
         -- python = true,
+        C = true
       }
       if enabled_filetypes[vim.bo[bufnr].filetype] then
         return { timeout_ms = 500 }
